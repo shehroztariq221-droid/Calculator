@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Real Calculator — HTML CSS JS</title>
+  <style>
+    :root{
+      --bg:#0f1724; --panel:#0b1220; --accent:#10b981; --muted:#94a3b8; --glass:rgba(255,255,255,0.04);
+      --btn:#111827; --btn-hover:#1f2937; --danger:#ef4444;
+      font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#071022 0%, #081229 60%);color:#e6eef8}
+    .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{width:min(420px,95vw);background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-radius:16px;padding:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    .display{
+      background:var(--panel);border-radius:10px;padding:14px 12px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px;min-height:84px;box-shadow:inset 0 -2px 8px rgba(2,6,23,0.5)
+    }
+    .toprow{display:flex;justify-content:space-between;align-items:center}
+    .small{color:var(--muted);font-size:13px}
+    .result{font-size:28px;text-align:right;font-weight:600;word-break:break-all}
+    .expr{font-size:14px;color:var(--muted);text-align:right;min-height:18px}
+    .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    button{appearance:none;border:0;padding:14px;border-radius:10px;background:var(--btn);color:#e6eef8;font-size:16px;box-shadow:0 4px 12px rgba(2,6,23,0.5);cursor:pointer}
+    button:hover{background:var(--btn-hover)}
+    .op{background:linear-gradient(180deg,var(--accent),#059669);color:#02120b}
+    .eq{grid-column:span 2;background:linear-gradient(180deg,#0ea5a4,#0284c7);font-weight:700}
+    .wide{grid-column:span 2}
+    .muted{background:var(--glass);color:var(--muted)}
+    .danger{background:linear-gradient(180deg,#ef4444,#dc2626);color:white}
+    .foot{display:flex;justify-content:space-between;margin-top:12px;color:var(--muted);font-size:13px}
+    .kbdhint{opacity:0.85}
+    @media (max-width:420px){.result{font-size:22px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="application" aria-label="Real calculator built with HTML CSS and JS">
+      <div class="display" id="display">
+        <div class="toprow">
+          <div class="small">Real Calculator</div>
+          <div class="small kbdhint">Keys: numbers, + - * / ( ) . Enter = Backspace</div>
+        </div>
+        <div class="expr" id="expr" aria-live="polite">0</div>
+        <div class="result" id="result">0</div>
+      </div>
+
+      <div class="keys" id="keys">
+        <button class="muted" data-action="mc">MC</button>
+        <button class="muted" data-action="mr">MR</button>
+        <button class="muted" data-action="mplus">M+</button>
+        <button class="muted" data-action="mminus">M-</button>
+
+        <button class="danger" data-action="clear">C</button>
+        <button class="muted" data-action="back">⌫</button>
+        <button class="muted" data-value="%">%</button>
+        <button class="op" data-value="/">÷</button>
+
+        <button data-value="7">7</button>
+        <button data-value="8">8</button>
+        <button data-value="9">9</button>
+        <button class="op" data-value="*">×</button>
+
+        <button data-value="4">4</button>
+        <button data-value="5">5</button>
+        <button data-value="6">6</button>
+        <button class="op" data-value="-">−</button>
+
+        <button data-value="1">1</button>
+        <button data-value="2">2</button>
+        <button data-value="3">3</button>
+        <button class="op" data-value="+">+</button>
+
+        <button data-value="0" class="wide">0</button>
+        <button data-value=".">.</button>
+        <button class="eq" data-action="equals">=</button>
+
+        <button class="muted" data-value="(">(</button>
+        <button class="muted" data-value=")">)</button>
+        <button class="muted" data-action="percent">x%</button>
+      </div>
+
+      <div class="foot">
+        <div>Precision: 12 significant digits</div>
+        <div id="memoryIndicator">M: 0</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Real calculator logic using Shunting Yard -> RPN evaluation
+    (function(){
+      const exprEl = document.getElementById('expr');
+      const resultEl = document.getElementById('result');
+      const keys = document.getElementById('keys');
+      const memoryIndicator = document.getElementById('memoryIndicator');
+      let expression = '';
+      let memory = 0;
+      const PRECISION = 12; // significant digits
+
+      function formatNumber(n){
+        if (typeof n !== 'number' || !isFinite(n)) return String(n);
+        // Limit to PRECISION significant digits, avoid exponential for typical ranges
+        const s = n.toPrecision(PRECISION);
+        // Remove trailing zeros and possible + sign
+        if (s.indexOf('e') !== -1) return s;
+        return parseFloat(s).toString();
+      }
+
+      function updateDisplay(){
+        exprEl.textContent = expression || '0';
+        const val = evaluateExpressionSafe(expression);
+        resultEl.textContent = (val === null) ? 'Error' : formatNumber(val);
+      }
+
+      // Tokenize
+      function tokenize(s){
+        if (!s) return [];
+        const tokens = [];
+        let i=0;
+        while(i<s.length){
+          const ch = s[i];
+          if (ch === ' ') { i++; continue; }
+          if (/[0-9.]/.test(ch)){
+            let num = ch; i++;
+            while(i<s.length && /[0-9.]/.test(s[i])){ num += s[i++]; }
+            if (num.split('.').length>2) return null; // invalid number
+            tokens.push({type:'number',value:parseFloat(num)});
+            continue;
+          }
+          if (/[+\-*/()%]/.test(ch)){
+            tokens.push({type:'op',value:ch}); i++; continue;
+          }
+          // unknown
+          return null;
+        }
+        // handle unary minus: convert '-' to 'u-' when appropriate
+        const out=[];
+        for(let j=0;j<tokens.length;j++){
+          const t=tokens[j];
+          if (t.type==='op' && t.value==='-' && (j===0 || (tokens[j-1].type==='op' && tokens[j-1].value!=='%'))){
+            out.push({type:'op',value:'u-'});
+          } else out.push(t);
+        }
+        return out;
+      }
+
+      function shuntingYard(tokens){
+        if (!tokens) return null;
+        const out = [];
+        const ops = [];
+        const precedence = { '+':2, '-':2, '*':3, '/':3, '%':3, 'u-':4 };
+        const rightAssoc = {'u-':true};
+        for(const t of tokens){
+          if (t.type==='number') out.push(t);
+          else if (t.type==='op'){
+            const v = t.value;
+            if (v==='('){ ops.push(v); }
+            else if (v===')'){
+              while(ops.length && ops[ops.length-1] !== '(') out.push({type:'op',value:ops.pop()});
+              if (!ops.length) return null; // mismatched paren
+              ops.pop();
+            } else {
+              while(ops.length && ops[ops.length-1] !== '('){
+                const top = ops[ops.length-1];
+                const p1 = precedence[v]||0; const p2 = precedence[top]||0;
+                if ((rightAssoc[v] && p1 < p2) || (!rightAssoc[v] && p1 <= p2)){
+                  out.push({type:'op',value:ops.pop()});
+                } else break;
+              }
+              ops.push(v);
+            }
+          }
+        }
+        while(ops.length){
+          const t = ops.pop(); if (t==='(' || t===')') return null; out.push({type:'op',value:t});
+        }
+        return out;
+      }
+
+      function evalRPN(rpn){
+        if (!rpn) return null;
+        const st = [];
+        for(const t of rpn){
+          if (t.type==='number'){ st.push(t.value); }
+          else if (t.type==='op'){
+            if (t.value==='u-'){
+              if (!st.length) return null; st.push(-st.pop());
+            } else if (t.value==='%'){
+              if (!st.length) return null; const a=st.pop(); st.push(a/100);
+            } else {
+              if (st.length<2) return null; const b=st.pop(); const a=st.pop();
+              let r=null;
+              if (t.value==='+') r = a + b;
+              else if (t.value==='-') r = a - b;
+              else if (t.value==='*') r = a * b;
+              else if (t.value==='/') { if (b===0) return NaN; r = a / b; }
+              else return null;
+              st.push(r);
+            }
+          }
+        }
+        if (st.length!==1) return null;
+        return st[0];
+      }
+
+      function evaluateExpressionSafe(s){
+        if (!s) return 0;
+        // Replace unicode ÷ × − with ascii
+        s = s.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/,/g,'');
+        const tokens = tokenize(s);
+        if (!tokens) return null;
+        const rpn = shuntingYard(tokens);
+        if (!rpn) return null;
+        let val = evalRPN(rpn);
+        if (val===null) return null;
+        if (!isFinite(val)) return NaN;
+        // round to reasonable precision to avoid float noise
+        val = Number.parseFloat(val.toPrecision(PRECISION));
+        return val;
+      }
+
+      // Button handling
+      keys.addEventListener('click', (e)=>{
+        const btn = e.target.closest('button'); if(!btn) return;
+        const val = btn.getAttribute('data-value');
+        const action = btn.getAttribute('data-action');
+        if (action) handleAction(action); else if (val) handleInput(val);
+      });
+
+      function handleInput(ch){
+        // sanitize and append
+        // Prevent two decimals in same number: allow but tokenization will catch more than one '.' in number
+        expression += ch;
+        updateDisplay();
+      }
+
+      function handleAction(act){
+        if (act==='clear'){ expression=''; updateDisplay(); }
+        else if (act==='back'){ expression = expression.slice(0,-1); updateDisplay(); }
+        else if (act==='equals'){
+          const val = evaluateExpressionSafe(expression);
+          if (val===null || Number.isNaN(val)) { resultEl.textContent='Error'; }
+          else { expression = String(formatNumber(val)); updateDisplay(); }
+        }
+        else if (act==='mc'){ memory = 0; memoryIndicator.textContent = 'M: 0'; }
+        else if (act==='mr'){ expression += String(memory); updateDisplay(); }
+        else if (act==='mplus'){ const v = evaluateExpressionSafe(expression); if (v!==null && !Number.isNaN(v)) { memory += v; memoryIndicator.textContent = 'M: '+formatNumber(memory); } }
+        else if (act==='mminus'){ const v = evaluateExpressionSafe(expression); if (v!==null && !Number.isNaN(v)) { memory -= v; memoryIndicator.textContent = 'M: '+formatNumber(memory); } }
+        else if (act==='percent'){ // convert current expression to percentage of previous number if pattern a op b -> a op (a*b/100)?? We'll just append % which is handled as divide by 100 on number
+          expression += '%'; updateDisplay(); }
+      }
+
+      // Keyboard support
+      window.addEventListener('keydown', (e)=>{
+        if (e.key>= '0' && e.key <= '9') { handleInput(e.key); e.preventDefault(); }
+        else if (e.key === '.') { handleInput('.'); e.preventDefault(); }
+        else if (e.key ==='Enter' || e.key==='=') { handleAction('equals'); e.preventDefault(); }
+        else if (e.key ==='Backspace') { handleAction('back'); e.preventDefault(); }
+        else if (e.key ==='Escape') { handleAction('clear'); e.preventDefault(); }
+        else if (['+','-','*','/','%','(',')'].includes(e.key)) { handleInput(e.key); e.preventDefault(); }
+      });
+
+      // init
+      updateDisplay();
+
+      // Expose to window for debugging
+      window._calc = {
+        evaluate: evaluateExpressionSafe,
+        getExpression: ()=>expression,
+        setExpression: (s)=>{ expression = String(s||''); updateDisplay(); },
+        memory: ()=>memory
+      };
+    })();
+  </script>
+</body>
+</html>
